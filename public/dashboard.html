@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fjädr — Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/dashboard.css" />
+</head>
+<body>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="logo">fjädr<span class="logo-dot">.</span></div>
+    <nav class="nav">
+      <a href="/dashboard" class="nav-item active">
+        <span class="nav-icon">◈</span> Dashboard
+      </a>
+      <a href="/projects" class="nav-item">
+        <span class="nav-icon">◧</span> Projects
+      </a>
+      <a href="#" class="nav-item">
+        <span class="nav-icon">◉</span> Clients
+      </a>
+      <a href="#" class="nav-item">
+        <span class="nav-icon">◷</span> Time log
+      </a>
+      <a href="#" class="nav-item">
+        <span class="nav-icon">◈</span> Invoices
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="user-info">
+        <div class="user-avatar" id="user-avatar">—</div>
+        <div>
+          <div class="user-name" id="user-name">—</div>
+          <div class="user-role" id="user-role">—</div>
+        </div>
+      </div>
+      <button class="logout-btn" onclick="logout()">Sign out</button>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <div>
+        <div class="page-title">Dashboard</div>
+        <div class="page-sub" id="greeting">Good morning</div>
+      </div>
+      <div class="topbar-right">
+        <div class="date" id="today-date"></div>
+      </div>
+    </header>
+
+    <!-- CONTENT -->
+    <div class="content">
+
+      <!-- KPI ROW -->
+      <div class="kpi-row">
+        <div class="kpi-card">
+          <div class="kpi-label">Active projects</div>
+          <div class="kpi-value" id="kpi-projects">—</div>
+          <div class="kpi-change">this month</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">On hold</div>
+          <div class="kpi-value" id="kpi-onhold">—</div>
+          <div class="kpi-change">paused</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Completed</div>
+          <div class="kpi-value" id="kpi-completed">—</div>
+          <div class="kpi-change">total</div>
+        </div>
+        <div class="kpi-card accent">
+          <div class="kpi-label">Total projects</div>
+          <div class="kpi-value" id="kpi-total">—</div>
+          <div class="kpi-change">all time</div>
+        </div>
+      </div>
+
+      <!-- GRID -->
+      <div class="dash-grid">
+
+        <!-- RECENT PROJECTS -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Recent projects</div>
+            <a href="/projects" class="panel-link">View all →</a>
+          </div>
+          <div id="recent-projects">
+            <div class="empty">No projects yet</div>
+          </div>
+        </div>
+
+        <!-- ACTIVITY -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Status breakdown</div>
+          </div>
+          <div id="status-breakdown"></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/dashboard.js"></script>
+</body>
+</html>
