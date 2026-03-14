@@ -8,6 +8,13 @@ import { protect } from '../middleware/auth.js'
 
 const router = Router()
 
+const sendValidationError = (req, res) => {
+  const errors = validationResult(req)
+  if (errors.isEmpty()) return false
+  res.status(400).json({ message: errors.array()[0].msg })
+  return true
+}
+
 // Rate limiters
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -23,7 +30,10 @@ const registerLimiter = rateLimit({
 
 // Validation rules
 const registerRules = [
-  body('username').trim().isLength({ min: 3, max: 30 }).withMessage('Username must be 3-30 characters'),
+  body('username')
+    .trim()
+    .isLength({ min: 3, max: 30 }).withMessage('Username must be 3-30 characters')
+    .matches(/^[a-zA-Z0-9_.-]+$/).withMessage('Username contains invalid characters'),
   body('firstName').trim().isLength({ max: 50 }).withMessage('First name too long'),
   body('lastName').trim().isLength({ max: 50 }).withMessage('Last name too long'),
   body('email').isEmail().normalizeEmail().withMessage('Invalid email'),
@@ -35,6 +45,14 @@ const loginRules = [
   body('password').notEmpty().withMessage('Password is required')
 ]
 
+const updateProfileRules = [
+  body('firstName').optional().trim().isLength({ max: 50 }).withMessage('First name too long'),
+  body('lastName').optional().trim().isLength({ max: 50 }).withMessage('Last name too long'),
+  body('status').optional().trim().isLength({ max: 120 }).withMessage('Status is too long'),
+  body('bio').optional().trim().isLength({ max: 400 }).withMessage('Bio is too long'),
+  body('profilePicture').optional({ nullable: true }).isLength({ max: 200000 }).withMessage('Profile picture payload too large')
+]
+
 const cookieOptions = {
   httpOnly: true,             // JS cannot access the cookie
   secure: process.env.NODE_ENV === 'production', // HTTPS only in production
@@ -43,8 +61,7 @@ const cookieOptions = {
 }
 
 router.post('/register', registerLimiter, registerRules, async (req, res) => {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) return res.status(400).json({ message: errors.array()[0].msg })
+  if (sendValidationError(req, res)) return
 
   try {
     const { username, firstName, lastName, email, password } = req.body
@@ -57,13 +74,12 @@ router.post('/register', registerLimiter, registerRules, async (req, res) => {
 
     res.status(201).json({ message: 'Account created', userId: user._id })
   } catch (err) {
-    res.status(500).json({ message: err.message })
+    res.status(500).json({ message: 'Unable to create account' })
   }
 })
 
 router.post('/login', loginLimiter, loginRules, async (req, res) => {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) return res.status(400).json({ message: errors.array()[0].msg })
+  if (sendValidationError(req, res)) return
 
   try {
     const { email, password } = req.body
@@ -83,21 +99,48 @@ router.post('/login', loginLimiter, loginRules, async (req, res) => {
     res.cookie('token', token, cookieOptions)
     res.json({ user: { id: user._id, username: user.username, firstName: user.firstName, email: user.email, type: user.type } })
   } catch (err) {
-    res.status(500).json({ message: err.message })
+    res.status(500).json({ message: 'Unable to sign in right now' })
   }
 })
 
 router.post('/logout', (req, res) => {
-  res.clearCookie('token', cookieOptions)
+  res.clearCookie('token', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict'
+  })
   res.json({ message: 'Logged out' })
 })
 
 router.get('/me', protect, async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select('-password')
+    const user = await User.findById(req.user.id).select('-password').lean()
+    if (!user) return res.status(404).json({ message: 'User not found' })
     res.json(user)
   } catch (err) {
-    res.status(500).json({ message: err.message })
+    res.status(500).json({ message: 'Unable to fetch profile' })
+  }
+})
+
+router.patch('/me', protect, updateProfileRules, async (req, res) => {
+  if (sendValidationError(req, res)) return
+
+  try {
+    const allowedFields = ['firstName', 'lastName', 'status', 'bio', 'profilePicture']
+    const updates = Object.fromEntries(
+      Object.entries(req.body).filter(([key]) => allowedFields.includes(key))
+    )
+
+    const user = await User.findByIdAndUpdate(
+      req.user.id,
+      updates,
+      { new: true, runValidators: true, select: '-password' }
+    ).lean()
+
+    if (!user) return res.status(404).json({ message: 'User not found' })
+    res.json(user)
+  } catch {
+    res.status(500).json({ message: 'Unable to update profile' })
   }
 })
 
