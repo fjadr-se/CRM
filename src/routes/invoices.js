@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { body, validationResult } from 'express-validator'
-import Invoice from '../model/invoice.js'
+import { db } from '../config/firebase.js'
 import { protect } from '../middleware/auth.js'
 
 const router = Router()
@@ -32,7 +32,15 @@ const getValidationError = req => {
 
 router.get('/', async (req, res) => {
   try {
-    const invoices = await Invoice.find({ owner: req.user.id }).sort({ createdAt: -1 })
+    const snapshot = await db
+      .collection('invoices')
+      .where('owner', '==', req.user.id)
+      .get()
+
+    const invoices = snapshot.docs
+      .map(doc => ({ _id: doc.id, ...doc.data() }))
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+
     res.json(invoices)
   } catch {
     res.status(500).json({ message: 'Unable to load invoices' })
@@ -44,13 +52,29 @@ router.post('/', createInvoiceRules, async (req, res) => {
   if (validationError) return res.status(400).json({ message: validationError })
 
   try {
-    const invoice = await Invoice.create({ ...req.body, owner: req.user.id })
-    res.status(201).json(invoice)
-  } catch (error) {
-    if (error?.code === 11000) {
+    const duplicate = await db
+      .collection('invoices')
+      .where('owner', '==', req.user.id)
+      .where('invoiceNumber', '==', req.body.invoiceNumber)
+      .limit(1)
+      .get()
+
+    if (!duplicate.empty) {
       return res.status(409).json({ message: 'Invoice number already exists' })
     }
 
+    const payload = {
+      ...req.body,
+      owner: req.user.id,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+
+    const ref = await db.collection('invoices').add(payload)
+    const invoice = { _id: ref.id, ...payload }
+
+    res.status(201).json(invoice)
+  } catch (error) {
     res.status(500).json({ message: 'Unable to create invoice' })
   }
 })
@@ -65,27 +89,46 @@ router.patch('/:id', updateInvoiceRules, async (req, res) => {
       Object.entries(req.body).filter(([key]) => allowedFields.includes(key))
     )
 
-    const invoice = await Invoice.findOneAndUpdate(
-      { _id: req.params.id, owner: req.user.id },
-      updates,
-      { new: true, runValidators: true }
-    )
+    const ref = db.collection('invoices').doc(req.params.id)
+    const existing = await ref.get()
+    if (!existing.exists) return res.status(404).json({ message: 'Invoice not found' })
 
-    if (!invoice) return res.status(404).json({ message: 'Invoice not found' })
-    res.json(invoice)
-  } catch (error) {
-    if (error?.code === 11000) {
-      return res.status(409).json({ message: 'Invoice number already exists' })
+    const existingData = existing.data()
+    if (existingData.owner !== req.user.id) return res.status(404).json({ message: 'Invoice not found' })
+
+    if (updates.invoiceNumber && updates.invoiceNumber !== existingData.invoiceNumber) {
+      const duplicate = await db
+        .collection('invoices')
+        .where('owner', '==', req.user.id)
+        .where('invoiceNumber', '==', updates.invoiceNumber)
+        .limit(1)
+        .get()
+
+      if (!duplicate.empty) {
+        return res.status(409).json({ message: 'Invoice number already exists' })
+      }
     }
 
+    await ref.update({
+      ...updates,
+      updatedAt: new Date().toISOString()
+    })
+
+    const updated = await ref.get()
+    res.json({ _id: updated.id, ...updated.data() })
+  } catch (error) {
     res.status(500).json({ message: 'Unable to update invoice' })
   }
 })
 
 router.delete('/:id', async (req, res) => {
   try {
-    const invoice = await Invoice.findOneAndDelete({ _id: req.params.id, owner: req.user.id })
-    if (!invoice) return res.status(404).json({ message: 'Invoice not found' })
+    const ref = db.collection('invoices').doc(req.params.id)
+    const existing = await ref.get()
+    if (!existing.exists) return res.status(404).json({ message: 'Invoice not found' })
+    if (existing.data().owner !== req.user.id) return res.status(404).json({ message: 'Invoice not found' })
+
+    await ref.delete()
     res.status(204).end()
   } catch {
     res.status(500).json({ message: 'Unable to delete invoice' })

@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { body, validationResult } from 'express-validator'
-import Client from '../model/client.js'
+import { db } from '../config/firebase.js'
 import { protect } from '../middleware/auth.js'
 
 const router = Router()
@@ -30,7 +30,15 @@ const getValidationError = req => {
 
 router.get('/', async (req, res) => {
   try {
-    const clients = await Client.find({ owner: req.user.id }).sort({ createdAt: -1 })
+    const snapshot = await db
+      .collection('clients')
+      .where('owner', '==', req.user.id)
+      .get()
+
+    const clients = snapshot.docs
+      .map(doc => ({ _id: doc.id, ...doc.data() }))
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+
     res.json(clients)
   } catch {
     res.status(500).json({ message: 'Unable to load clients' })
@@ -42,7 +50,16 @@ router.post('/', createClientRules, async (req, res) => {
   if (validationError) return res.status(400).json({ message: validationError })
 
   try {
-    const client = await Client.create({ ...req.body, owner: req.user.id })
+    const payload = {
+      ...req.body,
+      owner: req.user.id,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+
+    const ref = await db.collection('clients').add(payload)
+    const client = { _id: ref.id, ...payload }
+
     res.status(201).json(client)
   } catch {
     res.status(500).json({ message: 'Unable to create client' })
@@ -59,14 +76,18 @@ router.patch('/:id', updateClientRules, async (req, res) => {
       Object.entries(req.body).filter(([key]) => allowedFields.includes(key))
     )
 
-    const client = await Client.findOneAndUpdate(
-      { _id: req.params.id, owner: req.user.id },
-      updates,
-      { new: true, runValidators: true }
-    )
+    const ref = db.collection('clients').doc(req.params.id)
+    const existing = await ref.get()
+    if (!existing.exists) return res.status(404).json({ message: 'Client not found' })
+    if (existing.data().owner !== req.user.id) return res.status(404).json({ message: 'Client not found' })
 
-    if (!client) return res.status(404).json({ message: 'Client not found' })
-    res.json(client)
+    await ref.update({
+      ...updates,
+      updatedAt: new Date().toISOString()
+    })
+
+    const updated = await ref.get()
+    res.json({ _id: updated.id, ...updated.data() })
   } catch {
     res.status(500).json({ message: 'Unable to update client' })
   }
@@ -74,8 +95,12 @@ router.patch('/:id', updateClientRules, async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   try {
-    const client = await Client.findOneAndDelete({ _id: req.params.id, owner: req.user.id })
-    if (!client) return res.status(404).json({ message: 'Client not found' })
+    const ref = db.collection('clients').doc(req.params.id)
+    const existing = await ref.get()
+    if (!existing.exists) return res.status(404).json({ message: 'Client not found' })
+    if (existing.data().owner !== req.user.id) return res.status(404).json({ message: 'Client not found' })
+
+    await ref.delete()
     res.status(204).end()
   } catch {
     res.status(500).json({ message: 'Unable to delete client' })

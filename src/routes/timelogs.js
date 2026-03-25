@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { body, validationResult } from 'express-validator'
-import TimeLog from '../model/timeLog.js'
+import { db } from '../config/firebase.js'
 import { protect } from '../middleware/auth.js'
 
 const router = Router()
@@ -32,7 +32,19 @@ const getValidationError = req => {
 
 router.get('/', async (req, res) => {
   try {
-    const logs = await TimeLog.find({ owner: req.user.id }).sort({ date: -1, createdAt: -1 })
+    const snapshot = await db
+      .collection('timelogs')
+      .where('owner', '==', req.user.id)
+      .get()
+
+    const logs = snapshot.docs
+      .map(doc => ({ _id: doc.id, ...doc.data() }))
+      .sort((a, b) => {
+        const dateDiff = new Date(b.date || 0) - new Date(a.date || 0)
+        if (dateDiff !== 0) return dateDiff
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+      })
+
     res.json(logs)
   } catch {
     res.status(500).json({ message: 'Unable to load time logs' })
@@ -44,7 +56,16 @@ router.post('/', createLogRules, async (req, res) => {
   if (validationError) return res.status(400).json({ message: validationError })
 
   try {
-    const log = await TimeLog.create({ ...req.body, owner: req.user.id })
+    const payload = {
+      ...req.body,
+      owner: req.user.id,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+
+    const ref = await db.collection('timelogs').add(payload)
+    const log = { _id: ref.id, ...payload }
+
     res.status(201).json(log)
   } catch {
     res.status(500).json({ message: 'Unable to create time log' })
@@ -61,14 +82,18 @@ router.patch('/:id', updateLogRules, async (req, res) => {
       Object.entries(req.body).filter(([key]) => allowedFields.includes(key))
     )
 
-    const log = await TimeLog.findOneAndUpdate(
-      { _id: req.params.id, owner: req.user.id },
-      updates,
-      { new: true, runValidators: true }
-    )
+    const ref = db.collection('timelogs').doc(req.params.id)
+    const existing = await ref.get()
+    if (!existing.exists) return res.status(404).json({ message: 'Time log not found' })
+    if (existing.data().owner !== req.user.id) return res.status(404).json({ message: 'Time log not found' })
 
-    if (!log) return res.status(404).json({ message: 'Time log not found' })
-    res.json(log)
+    await ref.update({
+      ...updates,
+      updatedAt: new Date().toISOString()
+    })
+
+    const updated = await ref.get()
+    res.json({ _id: updated.id, ...updated.data() })
   } catch {
     res.status(500).json({ message: 'Unable to update time log' })
   }
@@ -76,8 +101,12 @@ router.patch('/:id', updateLogRules, async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   try {
-    const log = await TimeLog.findOneAndDelete({ _id: req.params.id, owner: req.user.id })
-    if (!log) return res.status(404).json({ message: 'Time log not found' })
+    const ref = db.collection('timelogs').doc(req.params.id)
+    const existing = await ref.get()
+    if (!existing.exists) return res.status(404).json({ message: 'Time log not found' })
+    if (existing.data().owner !== req.user.id) return res.status(404).json({ message: 'Time log not found' })
+
+    await ref.delete()
     res.status(204).end()
   } catch {
     res.status(500).json({ message: 'Unable to delete time log' })

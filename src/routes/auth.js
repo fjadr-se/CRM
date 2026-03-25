@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import mongoose from 'mongoose'
 import { body, validationResult } from 'express-validator'
 import rateLimit from 'express-rate-limit'
 import { protect } from '../middleware/auth.js'
@@ -90,12 +91,15 @@ router.post('/register', registerLimiter, registerRules, async (req, res) => {
       //const hashed = await bcrypt.hash(password, 12)
     //const user = await User.create({ username, firstName, lastName, email, password: hashed })
 
+    const ownerId = new mongoose.Types.ObjectId().toString()
+
     const userRef = await db.collection("users" ).add({
       username,
       firstName,
       lastName,
       email,
       password: await bcrypt.hash(password, 12),
+      ownerId,
       type: 'user',
       createdAt: new Date()
     })
@@ -131,15 +135,20 @@ router.post('/login', loginLimiter, loginRules, async (req, res) => {
     return res.status(401).json({ message: 'Invalid credentials' })
     }
 
+    const ownerId = user.ownerId || new mongoose.Types.ObjectId().toString()
+    if (!user.ownerId) {
+      await db.collection('users').doc(doc.id).update({ ownerId })
+    }
+
     const token = jwt.sign(
-      { id: user._id, type: user.type },
+      { id: ownerId, firebaseId: doc.id, type: user.type },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN }
     )
 
     // Send token as httpOnly cookie instead of in response body
     res.cookie('token', token, cookieOptions)
-    res.json({ user: { id: user._id, username: user.username, firstName: user.firstName, email: user.email, type: user.type } })
+    res.json({ user: { id: ownerId, username: user.username, firstName: user.firstName, email: user.email, type: user.type } })
   } catch (err) {
     res.status(500).json({ message: 'Unable to sign in right now' })
   }
@@ -156,7 +165,11 @@ router.post('/logout', (req, res) => {
 
 router.get('/me', protect, async (req, res) => {
   try {
-    const doc = await db.collection("users").doc(req.user.id).get()
+    if (!req.user?.firebaseId) {
+      return res.status(401).json({ message: 'Invalid or expired token' })
+    }
+
+    const doc = await db.collection('users').doc(req.user.firebaseId).get()
 
     if (!doc.exists) {
       return res.status(404).json({ message: 'User not found' })
@@ -174,12 +187,16 @@ router.patch('/me', protect, updateProfileRules, async (req, res) => {
   if (sendValidationError(req, res)) return
 
   try {
+    if (!req.user?.firebaseId) {
+      return res.status(401).json({ message: 'Invalid or expired token' })
+    }
+
     const allowedFields = ['firstName', 'lastName', 'status', 'bio', 'profilePicture']
     const updates = Object.fromEntries(
       Object.entries(req.body).filter(([key]) => allowedFields.includes(key))
     )
 
-    const ref = db.collection("users").doc(req.user.id)
+    const ref = db.collection('users').doc(req.user.firebaseId)
     await ref.update(updates)
 
     const updatedDoc = await ref.get()

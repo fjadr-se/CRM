@@ -132,9 +132,24 @@ io.use((socket, next) => {
 
 io.on('connection', async socket => {
   const socketUserId = String(socket.data.user?.id || '')
-  const userRecord = socketUserId
-    ? await User.findById(socketUserId).select('firstName lastName username').lean().catch(() => null)
-    : null
+
+  let userRecord = null
+  if (socket.data.user?.firebaseId) {
+    const doc = await db.collection('users').doc(socket.data.user.firebaseId).get().catch(() => null)
+    userRecord = doc?.exists ? doc.data() : null
+  }
+
+  if (!userRecord && socketUserId) {
+    const snapshot = await db
+      .collection('users')
+      .where('ownerId', '==', socketUserId)
+      .limit(1)
+      .get()
+      .catch(() => null)
+
+    userRecord = snapshot?.docs?.[0]?.data() || null
+  }
+
   const socketUserName = [userRecord?.firstName, userRecord?.lastName].filter(Boolean).join(' ') || userRecord?.username || 'User'
 
   let currentChannel = toChannelName('general')
@@ -248,21 +263,20 @@ app.use((err, _req, res, _next) => {
 
 async function start() {
   try {
-    
     const snapshot = await db
-    .collection('users')
-    .where('username', '==', 'oscar')
-    .limit(1)
-    .get()
+      .collection('users')
+      .where('username', '==', 'oscar')
+      .limit(1)
+      .get()
 
-    const oscar = snapshot.docs[0]?.data()
+    const oscar = snapshot.docs[0]
     
-    const projects = await db.collection("projects").get()
+    const projects = await db.collection('projects').get()
 
     for (const doc of projects.docs) {
       const data = doc.data()
 
-      if (!data.owner) {
+      if (!data.owner && oscar?.id) {
         await doc.ref.update({
           owner: oscar.id
         })
