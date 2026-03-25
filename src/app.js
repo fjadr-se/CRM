@@ -1,7 +1,6 @@
 import 'dotenv/config'
 import express from 'express'
 import { createServer } from 'http'
-import mongoose from 'mongoose'
 import helmet from 'helmet'
 import cors from 'cors'
 import cookieParser from 'cookie-parser'
@@ -19,8 +18,7 @@ import jobsRoutes from './routes/jobs.js'
 import chatRoutes from './routes/chat.js'
 import filesRoutes from './routes/files.js'
 import { protect } from './middleware/auth.js'
-import User from './model/user.js'
-import Project from './model/project.js'
+import { db } from './config/firebase.js'
 
 const app = express()
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -250,25 +248,24 @@ app.use((err, _req, res, _next) => {
 
 async function start() {
   try {
-    await mongoose.connect(process.env.MONGO_URI)
-    console.log('MongoDB connected')
+    
+    const snapshot = await db
+    .collection('users')
+    .where('username', '==', 'oscar')
+    .limit(1)
+    .get()
 
-    const oscar = await User.findOne({ username: 'oscar' }).select('_id username').lean()
-    if (oscar?._id) {
-      const backfillResult = await Project.updateMany(
-        {
-          $or: [
-            { owner: { $exists: false } },
-            { owner: null }
-          ]
-        },
-        {
-          $set: { owner: oscar._id }
-        }
-      )
+    const oscar = snapshot.docs[0]?.data()
+    
+    const projects = await db.collection("projects").get()
 
-      if (backfillResult.modifiedCount > 0) {
-        console.log(`Backfilled ${backfillResult.modifiedCount} legacy projects to ${oscar.username}`)
+    for (const doc of projects.docs) {
+      const data = doc.data()
+
+      if (!data.owner) {
+        await doc.ref.update({
+          owner: oscar.id
+        })
       }
     }
 
