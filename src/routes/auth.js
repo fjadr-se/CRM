@@ -3,8 +3,8 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { body, validationResult } from 'express-validator'
 import rateLimit from 'express-rate-limit'
-import User from '../model/user.js'
 import { protect } from '../middleware/auth.js'
+import { db } from '../config/firebase.js'
 
 const router = Router()
 
@@ -66,13 +66,43 @@ router.post('/register', registerLimiter, registerRules, async (req, res) => {
   try {
     const { username, firstName, lastName, email, password } = req.body
 
-    const existing = await User.findOne({ $or: [{ email }, { username }] })
-    if (existing) return res.status(409).json({ message: 'Email or username already in use' })
+    //const existing = await findUserByUsername(username)
+    //if (existing) return res.status(409).json({ message: 'Email or username already in use' })
 
-    const hashed = await bcrypt.hash(password, 12)
-    const user = await User.create({ username, firstName, lastName, email, password: hashed })
+    /** Emailcheck */
+    const emailCheck = await db
+    .collection("users")
+    .where("email", "==", email)
+    .limit(1)
+    .get()
 
-    res.status(201).json({ message: 'Account created', userId: user._id })
+    if (!emailCheck.empty) return res.status(409).json({ message: 'Email already in use' })
+
+    /**username check */
+    const usernameCheck = await db
+    .collection("users")
+    .where("username", "==", username)
+    .limit(1)
+    .get()
+
+    if (!usernameCheck.empty) return res.status(409).json({ message: 'Username already in use' })
+    
+      //const hashed = await bcrypt.hash(password, 12)
+    //const user = await User.create({ username, firstName, lastName, email, password: hashed })
+
+    const userRef = await db.collection("users" ).add({
+      username,
+      firstName,
+      lastName,
+      email,
+      password: await bcrypt.hash(password, 12),
+      type: 'user',
+      createdAt: new Date()
+    })
+
+    const userId = userRef.id
+    res.status(201).json({ message: 'Account created', userId })
+    //res.status(201).json({ message: 'Account created', userId: user._id })
   } catch (err) {
     res.status(500).json({ message: 'Unable to create account' })
   }
@@ -84,9 +114,21 @@ router.post('/login', loginLimiter, loginRules, async (req, res) => {
   try {
     const { email, password } = req.body
 
-    const user = await User.findOne({ email })
-    if (!user || !(await bcrypt.compare(password, user.password))) {
+    const snapshot = await db
+    .collection("users")
+    .where("email", "==", email)
+    .limit(1)
+    .get()
+
+    if (snapshot.empty) {
       return res.status(401).json({ message: 'Invalid credentials' })
+    }
+
+    const doc = snapshot.docs[0]
+    const user = { id: doc.id, ...doc.data() }
+
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+    return res.status(401).json({ message: 'Invalid credentials' })
     }
 
     const token = jwt.sign(
@@ -114,8 +156,14 @@ router.post('/logout', (req, res) => {
 
 router.get('/me', protect, async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select('-password').lean()
-    if (!user) return res.status(404).json({ message: 'User not found' })
+    const doc = await db.collection("users").doc(req.user.id).get()
+
+    if (!doc.exists) {
+      return res.status(404).json({ message: 'User not found' })
+    }
+    const user = doc.data()
+    delete user.password
+
     res.json(user)
   } catch (err) {
     res.status(500).json({ message: 'Unable to fetch profile' })
@@ -131,11 +179,13 @@ router.patch('/me', protect, updateProfileRules, async (req, res) => {
       Object.entries(req.body).filter(([key]) => allowedFields.includes(key))
     )
 
-    const user = await User.findByIdAndUpdate(
-      req.user.id,
-      updates,
-      { new: true, runValidators: true, select: '-password' }
-    ).lean()
+    const ref = db.collection("users").doc(req.user.id)
+    await ref.update(updates)
+
+    const updatedDoc = await ref.get()
+    const user = updatedDoc.data()
+
+    delete user.password
 
     if (!user) return res.status(404).json({ message: 'User not found' })
     res.json(user)
