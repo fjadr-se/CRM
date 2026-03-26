@@ -1,0 +1,12 @@
+PORT=5000
+NODE_ENV=development
+
+FIREBASE_SERVICE_ACCOUNT={"type":"service_account","project_id":"fjaderdashbao","private_key_id":"439bca43c5d35c2e5de6052cee090bc8c266ef54","private_key":"-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC3aC2q5LsWMLRJ\\nomxn+qLA+hTPbBR3KlN0BDoEgnfU5JjCT64Rau5RdW02WpnQBHdkNJhRo1S2LEBd\\n...\\n-----END PRIVATE KEY-----\\n","client_email":"firebase-adminsdk-fbsvc@fjaderdashbao.iam.gserviceaccount.com","client_id":"113711055288157955737","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","auth_provider_x509_cert_url":"https://www.googleapis.com/oauth2/v1/certs","client_x509_cert_url":"https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-fbsvc%40fjaderdashbao.iam.gserviceaccount.com","universe_domain":"googleapis.com"}
+JWT_SECRET=your_jwt_secret_here
+JWT_EXPIRES_IN=7d
+
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your@email.com
+SMTP_PASS=your_app_password
+EMAIL_FROM=Fjädr your@email.com
